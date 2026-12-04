@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""public_brief.py, version 1 (Dec 4 2026).
+"""public_brief.py, version 1.1 (Dec 4 2026; 1.1 leaves vacant lots out of homes for sale).
 
 Builds the public Daily Market Brief data file for jorgeguanche.com from the
 files the morning sync has already made and checked. Counts and medians only.
@@ -18,6 +18,10 @@ Writes <out.json> only when ok is true. Exit code 0 when ok, 1 when not.
 
 Rules (Jorge, Dec 2026):
   - Single-family homes, eight neighborhoods, placed by the site's map boundaries.
+  - Vacant lots are not homes for sale: the public count is the snapshot's active
+    minus active_land, today and in the month in progress. Months of supply in the
+    snapshot is already homes only. Jorge's own dashboard keeps showing lots; this
+    script changes nothing there.
   - Months of supply: under 4 seller's, 4 to 6 balanced, over 6 buyer's.
   - A market label needs 30 or more sales in the six months behind it; otherwise "few".
   - A label changes only after the new reading has held three mornings in a row.
@@ -102,6 +106,16 @@ def main(argv):
         dates = {snap[c]["as_of"] for c in CODES}
         if dates != {today}:
             errors.append("snapshot date is %s, expected %s" % (sorted(dates), today))
+        if "active_land" not in snap["ALL"]:
+            errors.append("snapshot has no active_land column, so lots cannot be left out")
+        else:
+            lt = sum(num(snap[c[0]]["active_land"], int) or 0 for c in AREAS)
+            if lt != (num(snap["ALL"]["active_land"], int) or 0):
+                errors.append("the eight areas add to %d lots for sale but ALL says %s" % (lt, snap["ALL"]["active_land"]))
+            for c in CODES:
+                ld, ac = num(snap[c]["active_land"], int) or 0, num(snap[c]["active"], int) or 0
+                if ld < 0 or ld > ac:
+                    errors.append("%s lot count out of range: %s of %s" % (c, snap[c]["active_land"], snap[c]["active"]))
         tot = sum(num(snap[c[0]]["active"], int) for c in AREAS)
         if tot != num(snap["ALL"]["active"], int):
             errors.append("the eight areas add to %d homes for sale but ALL says %s" % (tot, snap["ALL"]["active"]))
@@ -119,7 +133,8 @@ def main(argv):
     areas = {}
     for code, name, slug in AREAS + [("ALL", "All eight neighborhoods", "")]:
         s = snap[code]
-        active, ms = num(s["active"], int), num(s["months_supply"])
+        # homes only: lots for sale are inside the snapshot's active and are taken out here
+        active, ms = num(s["active"], int) - (num(s["active_land"], int) or 0), num(s["months_supply"])
         n6 = int(round(active / ms * 6)) if ms else None
         raw = raw_label(ms, n6)
         # label hold: a new reading must repeat HOLD_DAYS mornings before the label changes
@@ -192,6 +207,8 @@ def main(argv):
             errors.append("trend periods for %s do not line up with ALL" % code)
             continue
         inv = [num(x["inventory"], int) for x in m]
+        if m and m[-1]["partial"] == "1" and inv[-1] is not None:      # the month in progress carries the live count
+            inv[-1] = max(0, inv[-1] - (num(snap[code]["active_land"], int) or 0))
         sold = [num(x["sold"], int) for x in m]
         ms_hist = []
         for i in range(len(m)):
