@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""public_brief.py, version 1.1 (Dec 4 2026; 1.1 leaves vacant lots out of homes for sale).
+"""public_brief.py, version 1.2 (Dec 8 2026; 1.1 leaves vacant lots out of homes for sale;
+1.2 adds the count of active Compass private exclusives, kept out of homes for sale).
 
 Builds the public Daily Market Brief data file for jorgeguanche.com from the
 files the morning sync has already made and checked. Counts and medians only.
@@ -116,6 +117,14 @@ def main(argv):
                 ld, ac = num(snap[c]["active_land"], int) or 0, num(snap[c]["active"], int) or 0
                 if ld < 0 or ld > ac:
                     errors.append("%s lot count out of range: %s of %s" % (c, snap[c]["active_land"], snap[c]["active"]))
+        if "private_excl" in snap["ALL"]:
+            pt = sum(num(snap[c[0]]["private_excl"], int) or 0 for c in AREAS)
+            if pt != (num(snap["ALL"]["private_excl"], int) or 0):
+                errors.append("the eight areas add to %d private exclusives but ALL says %s" % (pt, snap["ALL"]["private_excl"]))
+            for c in CODES:
+                pe = num(snap[c]["private_excl"], int) or 0
+                if pe < 0 or pe > 500:
+                    errors.append("%s private exclusive count out of range: %s" % (c, snap[c]["private_excl"]))
         tot = sum(num(snap[c[0]]["active"], int) for c in AREAS)
         if tot != num(snap["ALL"]["active"], int):
             errors.append("the eight areas add to %d homes for sale but ALL says %s" % (tot, snap["ALL"]["active"]))
@@ -156,6 +165,7 @@ def main(argv):
             "name": name, "slug": slug,
             "active": active, "active_90d_ago": num(s["inv_90d_ago"], int), "active_yr_ago": num(s["inv_365d_ago"], int),
             "coming_soon": num(s["coming_soon"], int), "under_contract": num(s["under_contract"], int),
+            "private_excl": (num(s.get("private_excl"), int) or 0) if "private_excl" in s else None,
             "months_supply": ms, "months_supply_90d_ago": num(s["months_supply_90d_ago"]),
             "months_supply_yr_ago": num(s["months_supply_365d_ago"]),
             "sales_6mo": n6, "label": label, "label_today": raw,
